@@ -68,10 +68,8 @@ Table session_result {
 }
 
 Table weather_observation {
-  weather_id bigint [pk]
-
   session_id bigint [ref: > session.session_id]
-
+  observation_time bigint
   observed_at_seconds double
 
   air_temperature double
@@ -80,5 +78,9 @@ Table weather_observation {
   rainfall boolean
   wind_speed double
   wind_direction integer
+
+  indexes {
+    (session_id, observation_time) [pk]
+  }
 }
 
