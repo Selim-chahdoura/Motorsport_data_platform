@@ -1,140 +1,93 @@
 # 🏎️ Motorsport Data Platform
 
-## What this project is about  
+A data engineering project built with Azure Databricks, FastF1 data, Delta Lake, and Lakeflow pipelines.
 
-This project is an end-to-end Data Engineering and Machine Learning platform built on top of FastF1 data and deployed on Databricks with Azure Data Lake.
+The platform ingests lap, result, and weather data, transforms it through Bronze, Silver, and Gold layers, and runs the layers in order with a Databricks job.
 
-The objective is to predict a driver’s lap time at the start of a lap, using only the information available at that moment. The focus is on building a realistic, production-like pipeline rather than just a standalone model.
+## Architecture
 
----
+```mermaid
+flowchart LR
+    A[FastF1 Parquet files] --> B[Bronze]
+    B --> C[Silver]
+    C --> D[Gold]
+```
 
-## Architecture  
+The SQL transformations and pipeline settings are versioned in Git and deployed with a Databricks bundle.
 
-The platform follows a Medallion Architecture (Bronze → Silver → Gold) to ensure a clear separation between raw data, cleaned data, and analytical datasets.
+## Bronze: ingestion
 
-A Databricks workflow orchestrates the full pipeline from ingestion to feature generation.
-![Databricks Pipeline](images/databricks_pipeline.png)
-### Bronze  
-- Data ingested directly from the FastF1 API  
-- Stored in Azure Data Lake in Delta format  
-- Minimal transformation (normalization and metadata)  
-- Partitioned by season and race  
+FastF1 Parquet files are stored in a Unity Catalog volume, organized by season, event, and session. SQL `read_files` ingests them into three streaming tables:
 
-### Silver  
-- Cleaned and structured lap-level dataset  
-- Joins between laps, lap weather, and results  
-- Consistent schema and data types  
-- One row represents one driver lap  
+- `laps_raw`
+- `results_raw`
+- `weather_raw`
 
-### Gold  
+Bronze retains the source columns and adds file and ingestion metadata.
 
-**Analytical Gold**  
-- Driver and constructor race summaries  
-- Used for analysis and exploration  
+## Silver: structured data
 
-**ML Gold (core dataset)**  
-- Final dataset used for modeling  
-- One row represents a driver at lap L  
-- Target is the lap time of that lap  
+SQL materialized views transform Bronze into eight tables:
 
----
+| Table | Purpose |
+| --- | --- |
+| `event` | Events within a season |
+| `session` | Sessions within an event |
+| `driver` | Driver identifiers and names |
+| `constructor` | Constructor identifiers and names |
+| `tyres` | Normalized tyre compounds |
+| `lap` | One row per driver lap |
+| `session_result` | Driver results by session |
+| `weather_observation` | Weather readings by session and time |
 
-## Data Pipeline (Databricks)
+Silver converts FastF1 durations from nanoseconds to seconds and connects laps and results to their dimensions.
 
-The entire pipeline is executed as a Databricks job:
+## Gold: analytical model
 
-- Raw ingestion from FastF1  
-- Bronze transformation  
-- Silver data processing  
-- Gold dataset generation  
+Gold contains the dimensions `driver`, `constructor`, `tyres`, `session`, and `circuit`, plus the central `lap_fact` materialized view.
 
-Data is stored in Azure Data Lake using Delta tables.
+`lap_fact` has one row per lap. It includes lap details and the latest weather observation at or before the lap start. The `is_valid_pace_lap` flag identifies laps suitable for pace analysis while retaining all laps in the table.
 
-The ingestion handles API limitations through caching and is designed to process multiple seasons and races in a scalable way.
+The circuit reference mapping currently covers Monaco and Monza. `event_round` and `session_date` remain null until a source for those fields is added.
 
----
+## Orchestration and deployment
 
-## Machine Learning Problem  
+The `motorsport_refresh_dev` Lakeflow Job runs the triggered pipelines in order:
 
-The goal is to estimate lap time at the moment a new lap starts.
+1. Bronze
+2. Silver, after Bronze succeeds
+3. Gold, after Silver succeeds
 
-This is a time-series regression problem where only historical and current context information can be used.
+`databricks.yml` defines the pipelines and job. The existing Databricks pipelines are bound to the bundle, so deployment updates them rather than creating replacements.
 
----
+**Deployment publishes code and settings. Running the job processes the data.**
 
-## Features  
+## Current validation
 
-**Previous lap performance**  
-- last_lap_time_ms  
-- avg_lap_time_last_2  
-- avg_lap_time_last_3  
+The current dataset contains 2025 Monaco and Monza data. Checks after the Gold run found:
 
-**Tyre and race context**  
-- compound  
-- tyre_life  
-- stint  
-- fresh_tyre  
+- 2,399 Silver laps and 2,399 Gold laps
+- 2,399 distinct Gold lap IDs
+- 2,074 laps marked as valid pace laps
+- Weather and circuit values present for all 2,399 Gold laps
+- No missing Gold references to driver, constructor, session, tyre, or circuit dimensions
 
-**Track conditions**  
-- is_green  
-- is_yellow  
-- is_safety_car  
-- is_vsc  
-- is_red_flag  
+These counts describe the current data and will change as more events are ingested.
 
-**Weather**  
-- track_temp  
-- air_temp  
-- humidity  
-- wind_speed  
-- pressure  
+## Project structure
 
----
+```text
+databricks.yml
+pipelines/
+├── bronze/    # SQL ingestion definitions
+├── silver/    # Structured transformations
+└── gold/      # Dimensions and lap fact
+```
 
-## Data Leakage  
+## Next steps
 
-Special care was taken to avoid data leakage:
-
-- Only past laps and information known at lap start are used  
-- No future or outcome-based data is included  
-
-This ensures that the model reflects a realistic real-time prediction scenario.
-
----
-
-## Current State  
-
-- Full Medallion pipeline implemented  
-- Pipeline running end-to-end on Databricks  
-- Data stored in Delta format on Azure Data Lake  
-- Lap-level dataset prepared for machine learning  
-- Time-series feature engineering completed  
-- Gold datasets available for analysis and modeling  
-
----
-
-## Next Steps  
-
-- Train regression models (Linear Regression, Random Forest)  
-- Use time-based data splits  
-- Evaluate performance using MAE and RMSE  
-- Track experiments with MLflow  
-- Deploy predictions through a FastAPI service  
-- Add monitoring and retraining capabilities  
-
----
-
-## Goal  
-
-The goal is to build a system that can estimate lap times in real time based on driver performance, tyre condition, race situation, and environmental factors.
-
----
-
-## Why this project  
-
-This project demonstrates:
-
-- Building scalable data pipelines using Databricks and Delta Lake  
-- Applying Medallion architecture in a real use case  
-- Designing time-series features with attention to leakage  
-- Structuring an end-to-end pipeline from ingestion to modeling  
+- Add Lakeflow expectations and automated data quality checks
+- Test reruns, corrections, and historical backfills
+- Replace the small circuit mapping with a maintained reference data source
+- Ingest the missing session date and event round
+- Build Databricks SQL analyses and a dashboard
