@@ -11,7 +11,10 @@ SELECT DISTINCT
     l.TyreLife AS tyre_age,
     l.PitInTime / 1000000000.0 AS pit_in_time_seconds,
     l.PitOutTime / 1000000000.0 AS pit_out_time_seconds,
-    l.LapStartTime / 1000000000.0 AS lap_start_time_seconds
+    l.LapStartTime / 1000000000.0 AS lap_start_time_seconds,
+    l.IsAccurate AS is_accurate,
+    l.Deleted AS deleted,
+    l.TrackStatus AS track_status
 FROM motorsport_dev.bronze.laps_raw l
 JOIN motorsport_dev.bronze.results_raw r
     ON l.season = r.season
