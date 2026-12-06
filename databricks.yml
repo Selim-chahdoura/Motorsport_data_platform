@@ -1,0 +1,37 @@
+bundle:
+  name: motorsport_data_platform
+
+targets:
+  dev:
+    default: true
+    workspace:
+      host: "https://adb-7405604531561357.17.azuredatabricks.net"
+
+resources:
+  pipelines:
+    bronze:
+      name: "motorsport-bronze-dev"
+      catalog: motorsport_dev
+      schema: bronze
+      serverless: true
+      libraries:
+        - glob:
+            include: ./pipelines/bronze/**
+
+    silver:
+      name: motorsport_silver_dev
+      catalog: motorsport_dev
+      schema: silver
+      serverless: true
+      libraries:
+        - glob:
+            include: ./pipelines/silver/**
+
+    gold:
+      name: "motorsport_gold_dev"
+      catalog: motorsport_dev
+      schema: gold
+      serverless: true
+      libraries:
+        - glob:
+            include: ./pipelines/gold/**
